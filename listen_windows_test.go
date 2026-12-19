@@ -97,41 +97,8 @@ func TestOtherSIDCannotEvenConnect(t *testing.T) {
 	}
 }
 
-// W1: the listener's account differs from the principal. go-winio opens a
-// further instance of the pipe for every Accept, against the DACL, so the
-// listener's own account must be in it: two connections in a row are served.
-func TestListenerAccountDifferentFromThePrincipalStillAccepts(t *testing.T) {
-	addr := pipeName(t)
-	ln, err := Listen(addr, Options{Principal: accountA})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	// The peer is this very process: report it as the principal.
-	setFakeSID(t, func(net.Conn) (string, error) { return accountA, nil })
-	for i := 0; i < 2; i++ {
-		type res struct {
-			c   net.Conn
-			err error
-		}
-		ch := make(chan res, 1)
-		go func() { c, err := ln.Accept(); ch <- res{c, err} }()
-		cc, err := Dial(context.Background(), addr)
-		if err != nil {
-			t.Fatalf("dial %d: %v", i, err)
-		}
-		select {
-		case r := <-ch:
-			if r.err != nil {
-				t.Fatalf("accept %d: %v", i, r.err)
-			}
-			r.c.Close()
-		case <-time.After(10 * time.Second):
-			t.Fatalf("accept %d timed out", i)
-		}
-		cc.Close()
-	}
-}
+// (The case where the listener's account differs from the principal's, and both
+// are real accounts, is TestListenerAccountDifferentFromThePrincipalKeepsAccepting.)
 
 func TestPipeSDDL(t *testing.T) {
 	if got, want := pipeSDDL(accountA, accountA), "D:P(A;;GA;;;"+accountA+")"; got != want {
