@@ -19,5 +19,5 @@
   create an instance, change the DACL or the owner; the listener's own account
   is named in the DACL (needed for every `Accept`); the principal must be an
   account SID, not a group; `Dial` asks for exactly the principal's rights.
-- CI: a job running the tests as root, and a build of aix, android and ios.
+- CI: a job running the tests as root, and a build of aix and android (ios is not built: its toolchain needs cgo).
 - README: the table of systems where peers cannot be identified is corrected.

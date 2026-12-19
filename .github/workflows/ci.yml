@@ -87,7 +87,6 @@ jobs:
           - { goos: dragonfly, goarch: amd64 }
           - { goos: aix, goarch: ppc64 }
           - { goos: android, goarch: arm64 }
-          - { goos: ios, goarch: arm64 }
           - { goos: plan9, goarch: amd64 }
           - { goos: js, goarch: wasm }
     steps:
@@ -95,9 +94,7 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod, check-latest: true, cache: true }
       - run: go build ./...
-      # ios links externally (cgo), which a vet of the test binary needs.
       - run: go vet ./...
-        if: matrix.goos != 'ios'
 
   govulncheck:
     runs-on: ubuntu-latest
