@@ -87,6 +87,11 @@ func TestBindFailureIsReturned(t *testing.T) {
 	if err == nil || errors.Is(err, ErrUnsafePath) {
 		t.Fatalf("err = %v", err)
 	}
+	swapFS(t)
+	fsys.bind = func(string) (*net.UnixListener, error) { return nil, errBoom }
+	if _, err := Listen(filepath.Join(d, "s2", "sock"), Options{}); err != errBoom {
+		t.Fatalf("err = %v, want the bind error as it is", err)
+	}
 }
 
 func TestMissingParentIsACreationError(t *testing.T) {
@@ -184,7 +189,8 @@ func TestServingAnotherUID(t *testing.T) {
 		t.Errorf("lchown failure: %v", err)
 	}
 	fsys.fchown = func(int, int, int) error { return errBoom }
-	if _, err := Listen(filepath.Join(d, "o2", "sock"), Options{Principal: itoa(target)}); !errors.Is(err, errBoom) || !strings.Contains(err.Error(), "giving") {
+	fsys.lchown = func(string, int, int) error { return nil }
+	if _, err := Listen(filepath.Join(d, "o2", "sock"), Options{Principal: itoa(target)}); !errors.Is(err, errBoom) || strings.Contains(err.Error(), "giving the socket") || !strings.Contains(err.Error(), "giving") {
 		t.Errorf("fchown failure: %v", err)
 	}
 }
