@@ -1,0 +1,6 @@
+github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
+github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
+github.com/go-authn/peercred v0.1.1 h1:jjsdO6v1E0r+K2Ten/Uq+PpaY92zvIZhZUAE7erSTfE=
+github.com/go-authn/peercred v0.1.1/go.mod h1:zU7WdLheylYdFEDyQhOszkBDUDir32HnLkhaxU6kGL8=
+golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
