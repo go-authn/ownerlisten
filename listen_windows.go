@@ -104,10 +104,8 @@ const principalRights = windows.FILE_GENERIC_READ | windows.FILE_WRITE_DATA
 // listener runs as the principal, the single entry is all access. Nobody else
 // is named, not LocalSystem and not the administrators.
 func pipeSDDL(principal, daemon string) string {
-	if strings.EqualFold(principal, daemon) {
-		return "D:P(A;;GA;;;" + principal + ")"
-	}
-	return "D:P(A;;0x" + strconv.FormatUint(principalRights, 16) + ";;;" + principal + ")(A;;GA;;;" + daemon + ")"
+	_ = strconv.FormatUint
+	return "D:P(A;;GA;;;" + principal + ")"
 }
 
 func resolveSID(principal string) (string, error) {
