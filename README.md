@@ -22,12 +22,21 @@ c, err := ownerlisten.Dial(ctx, addr) // the client side
 
 | | Unix | Windows |
 |---|---|---|
-| Endpoint | directory `0700` made by `Listen` (opened `O_NOFOLLOW`, never repaired: a directory that is a symlink, has the wrong owner or a mode other than `0700` is refused), socket `0600` | named pipe, protected DACL `D:P(A;;GA;;;<SID>)`, first instance only, `PIPE_REJECT_REMOTE_CLIENTS` (go-winio v0.6.4, `pipe.go`) |
+| Endpoint | directory `0700` made by `Listen` and owned by the process that serves (opened `O_NOFOLLOW`; a pre-existing directory is judged, never adopted or repaired: a symlink, another owner, or a mode other than `0700` is refused, and so is one owned by the principal). When root serves another uid the directory is `0700` while the socket is made and `0711` afterwards (traverse only), the socket is `0600` and owned by that uid. The ancestors of the directory must be owned by root or the process and not writable by others (sticky is accepted). | named pipe, protected DACL: the principal gets read and write-data only (no right to create a pipe instance, change the DACL or the owner), the account that runs the listener gets all access (go-winio opens a further instance per `Accept`); first instance only, `PIPE_REJECT_REMOTE_CLIENTS` (go-winio v0.6.4, `pipe.go`). The principal must be an account SID, not a group. |
 | Stale endpoint | a dead socket is replaced, a live one is `ErrInUse`, a non-socket is `ErrUnsafePath` | a pipe name that exists is `ErrInUse` |
-| After `Accept` | peer uid from the kernel ([peercred](https://github.com/go-authn/peercred)) must equal the principal | client token SID ([peercred](https://github.com/go-authn/peercred), `PipeClientSID`) must equal the principal |
+| After `Accept` | peer uid from the kernel ([peercred](https://github.com/go-authn/peercred)) must equal the principal | client token SID ([peercred](https://github.com/go-authn/peercred), `PipeClientSID`: the process found by the client's PID, a second line after the DACL) must equal the principal |
 | Unidentifiable peer | refused | refused |
 | `Dial` | the server's uid must be the caller's or root | no server check (see risks) |
 | Other OS | `ErrUnsupported` | |
+
+Supported systems: Linux, macOS, FreeBSD and Windows. On OpenBSD, NetBSD,
+Solaris, illumos, DragonFly and AIX the package builds and `Listen` succeeds,
+but the peer cannot be identified there, so every connection is refused
+(`ErrUnsupported`); other systems are refused at `Listen`.
+
+A Unix principal is a user name or a decimal uid; a decimal string is always a
+uid, never looked up as a name, and `4294967295` is no uid. Serving a uid other
+than the process's own needs root.
 
 A refused connection is closed and reported to `Options.OnRefuse`; `Accept`
 keeps serving. `Authorize(conn, opts)` makes the same check on a connection
@@ -50,11 +59,19 @@ All refusals are `*RefusedError`. Test with `errors.Is`:
 ## Open risks
 
 - Windows `Dial` cannot check who created the pipe. A process that took the
-  name before the server started can talk to a client. Start the server
-  first, at boot, under its own account, and use a name only it uses.
-- Unix: the socket is bound under a process-wide `umask(0177)` held for the
-  `bind` call only; the directory is `0700`, so nobody else can reach it
-  meanwhile.
+  name before the server started can talk to a client, and a client that is
+  not an administrator cannot read the token of a service to find out. Start
+  the server first, at boot, under its own account, and use a name only it
+  uses. The access rights of the principal on the pipe are asserted from the
+  security descriptor in the tests, not by a second account in CI.
+- Unix: the package makes no `*at` system calls; the work in the socket
+  directory is done by path. It is safe because the directory is private to
+  the serving process (`0700` while it works; `0711` gives the principal
+  traverse only) and because its ancestors are checked. A process of the same
+  account, or root, is outside that guarantee. ACLs on the directory or its
+  ancestors are not examined. The umask is not changed.
+- Real-root behaviour (serving another uid) is tested by a dedicated `root`
+  job in CI; on a developer machine those tests skip.
 - A same-user attacker is the allowed account by definition: this package
   separates accounts, not processes of one account.
 

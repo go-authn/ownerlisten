@@ -5,6 +5,7 @@
 package ownerlisten
 
 import (
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -19,6 +20,70 @@ import (
 var errBoom = errors.New("injected failure")
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// tryListen is Listen, with a panic turned into a failed assertion: a guard
+// that is only held by a crash further down is not held by a test.
+func tryListen(t *testing.T, addr string, opt Options) (ln net.Listener, err error) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("Listen(%q) crashed instead of returning an error: %v", addr, r)
+			ln, err = nil, errors.New("crashed")
+		}
+	}()
+	return Listen(addr, opt)
+}
+
+// tryDial is Dial, with a panic turned into a failed assertion.
+func tryDial(t *testing.T, addr string) (c net.Conn, err error) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("Dial(%q) crashed instead of returning an error: %v", addr, r)
+			c, err = nil, errors.New("crashed")
+		}
+	}()
+	return Dial(context.Background(), addr)
+}
+
+// A listener that was closed answers Accept with an error, not a connection.
+func TestAcceptOfAClosedListenerFails(t *testing.T) {
+	ln := listenOK(t, filepath.Join(shortDir(t), "c", "sock"), Options{})
+	ln.Close()
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("Accept crashed instead of returning an error: %v", r)
+			}
+		}()
+		if c, err := ln.Accept(); err == nil || c != nil {
+			t.Errorf("Accept = %v, %v", c, err)
+		}
+	}()
+}
+
+// The walk up the parent chain ends at the root. A walk that never ends would
+// keep asking about "/" for ever: the stub answers with an error after a few
+// hundred questions, so the failure is an assertion and not a hang.
+func TestAncestorWalkEnds(t *testing.T) {
+	d := shortDir(t)
+	swapFS(t)
+	asked := 0
+	fsys.lstatAnc = func(p string) (os.FileInfo, error) {
+		if asked++; asked > 500 {
+			return nil, errors.New("the walk does not end")
+		}
+		return os.Lstat(p)
+	}
+	ln, err := tryListen(t, filepath.Join(d, "w", "sock"), Options{})
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	ln.Close()
+	if asked < 2 || asked > 100 {
+		t.Errorf("%d directories examined", asked)
+	}
+}
 
 // swapFS restores the system-call seams when the test ends. Tests that use it
 // call Listen synchronously and start no goroutine that reads the seams.
@@ -60,13 +125,14 @@ func TestSystemCallFailuresAreReturnedNotSwallowed(t *testing.T) {
 		{"lstat of the directory", func() { failLstatOn(1) }, "examining"},
 		{"lstat of the address", func() { failLstatOn(2) }, ""},
 		{"lstat of the new socket", func() { failLstatOn(3) }, ""},
+		{"chmod of the socket", func() { fsys.chmod = func(string, uint32) error { return errBoom } }, "setting the mode"},
 		{"fchmod", func() { fsys.fchmod = func(int, uint32) error { return errBoom } }, "setting the mode"},
 		{"fstat", func() { fsys.fstat = func(int, *syscall.Stat_t) error { return errBoom } }, "examining"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			swapFS(t)
 			tc.setup()
-			_, err := Listen(filepath.Join(d, strings.ReplaceAll(tc.name, " ", "-"), "sock"), Options{})
+			_, err := tryListen(t, filepath.Join(d, strings.ReplaceAll(tc.name, " ", "-"), "sock"), Options{})
 			if !errors.Is(err, errBoom) {
 				t.Fatalf("err = %v", err)
 			}
@@ -83,7 +149,7 @@ func TestSystemCallFailuresAreReturnedNotSwallowed(t *testing.T) {
 func TestBindFailureIsReturned(t *testing.T) {
 	d := shortDir(t)
 	// A socket path longer than sun_path is refused by bind.
-	_, err := Listen(filepath.Join(d, "s", strings.Repeat("x", 200)), Options{})
+	_, err := tryListen(t, filepath.Join(d, "s", strings.Repeat("x", 200)), Options{})
 	if err == nil || errors.Is(err, ErrUnsafePath) {
 		t.Fatalf("err = %v", err)
 	}
@@ -96,7 +162,7 @@ func TestBindFailureIsReturned(t *testing.T) {
 
 func TestMissingParentIsACreationError(t *testing.T) {
 	d := shortDir(t)
-	_, err := Listen(filepath.Join(d, "no", "such", "sock"), Options{})
+	_, err := tryListen(t, filepath.Join(d, "no", "such", "sock"), Options{})
 	if !errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrUnsafePath) || !strings.Contains(err.Error(), "creating") {
 		t.Fatalf("err = %v", err)
 	}
@@ -152,12 +218,12 @@ func TestLookupFailures(t *testing.T) {
 	swapFS(t)
 	euid = func() int { return 1000 } // not root, whoever runs the test
 	fsys.lookup = func(string) (*user.User, error) { return nil, errBoom }
-	_, err := Listen(filepath.Join(d, "a", "sock"), Options{Principal: "carol"})
+	_, err := tryListen(t, filepath.Join(d, "a", "sock"), Options{Principal: "carol"})
 	if !errors.Is(err, ErrInvalidPrincipal) || !strings.Contains(err.Error(), errBoom.Error()) {
 		t.Fatalf("lookup failure: %v", err)
 	}
 	fsys.lookup = func(string) (*user.User, error) { return &user.User{Uid: "not-a-number"}, nil }
-	_, err = Listen(filepath.Join(d, "a", "sock"), Options{Principal: "carol"})
+	_, err = tryListen(t, filepath.Join(d, "a", "sock"), Options{Principal: "carol"})
 	if !errors.Is(err, ErrInvalidPrincipal) || !strings.Contains(err.Error(), "not-a-number") {
 		t.Fatalf("non-numeric uid: %v", err)
 	}
@@ -418,7 +484,7 @@ func TestAncestorsMustBeTrusted(t *testing.T) {
 			}
 			return fi, err
 		}
-		_, err := Listen(filepath.Join(a, "b", "sock"), Options{})
+		_, err := tryListen(t, filepath.Join(a, "b", "sock"), Options{})
 		if !errors.Is(err, syscall.ENOTDIR) || errors.Is(err, ErrUnsafePath) {
 			t.Errorf("err = %v", err)
 		}
@@ -432,14 +498,14 @@ func TestAncestorsMustBeTrusted(t *testing.T) {
 			}
 			return fi, err
 		}
-		if _, err := Listen(filepath.Join(a, "b", "sock"), Options{}); !errors.Is(err, ErrUnsafePath) {
+		if _, err := tryListen(t, filepath.Join(a, "b", "sock"), Options{}); !errors.Is(err, ErrUnsafePath) {
 			t.Errorf("err = %v", err)
 		}
 	})
 	t.Run("lstat fails", func(t *testing.T) {
 		swapFS(t)
 		fsys.lstatAnc = func(p string) (os.FileInfo, error) { return nil, errBoom }
-		_, err := Listen(filepath.Join(a, "b", "sock"), Options{})
+		_, err := tryListen(t, filepath.Join(a, "b", "sock"), Options{})
 		if !errors.Is(err, errBoom) || errors.Is(err, ErrUnsafePath) || !strings.Contains(err.Error(), "examining") {
 			t.Errorf("err = %v", err)
 		}

@@ -270,7 +270,7 @@ func TestDialChecksTheServer(t *testing.T) {
 		t.Errorf("an unidentified server: %v", err)
 	}
 	fakeDialPeer.Store(nil)
-	if _, err := Dial(context.Background(), filepath.Join(d, "nothing")); err == nil {
+	if _, err := tryDial(t, filepath.Join(d, "nothing")); err == nil {
 		t.Error("dialled nothing")
 	}
 }
