@@ -57,21 +57,28 @@ jobs:
   # Systems nobody runs a lane for must still compile (and refuse where they
   # cannot identify a peer).
   cross:
-    name: build ${{ matrix.target }}
+    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ubuntu-latest
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
     strategy:
       fail-fast: false
       matrix:
-        target: [freebsd/amd64, openbsd/amd64, netbsd/amd64, solaris/amd64, illumos/amd64, dragonfly/amd64, plan9/amd64, js/wasm]
+        include:
+          - { goos: freebsd, goarch: amd64 }
+          - { goos: openbsd, goarch: amd64 }
+          - { goos: netbsd, goarch: amd64 }
+          - { goos: solaris, goarch: amd64 }
+          - { goos: illumos, goarch: amd64 }
+          - { goos: dragonfly, goarch: amd64 }
+          - { goos: plan9, goarch: amd64 }
+          - { goos: js, goarch: wasm }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod, check-latest: true, cache: true }
-      - name: vet
-        shell: bash
-        run: |
-          target="${{ matrix.target }}"
-          GOOS="${target%/*}" GOARCH="${target#*/}" go vet ./...
+      - run: go vet ./...
 
   govulncheck:
     runs-on: ubuntu-latest
