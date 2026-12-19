@@ -26,6 +26,40 @@ var (
 	euid         = os.Geteuid
 )
 
+// fsys holds the system calls whose failure the tests must be able to force:
+// most of them cannot fail on a healthy machine, and a guard that no test
+// can reach is a guard nobody has seen work.
+var fsys = struct {
+	lstat  func(string) (os.FileInfo, error)
+	fchmod func(fd int, mode uint32) error
+	fchown func(fd, uid, gid int) error
+	fstat  func(fd int, st *syscall.Stat_t) error
+	lchown func(path string, uid, gid int) error
+	bind   func(addr string) (*net.UnixListener, error)
+	lookup func(name string) (*user.User, error)
+}{
+	lstat:  os.Lstat,
+	fchmod: syscall.Fchmod,
+	fchown: syscall.Fchown,
+	fstat:  syscall.Fstat,
+	lchown: os.Lchown,
+	bind:   bind,
+	lookup: user.Lookup,
+}
+
+// bind creates the socket under umask 0177, so that it is born 0600.
+func bind(addr string) (*net.UnixListener, error) {
+	umaskMu.Lock()
+	old := syscall.Umask(0o177)
+	ln, err := net.Listen("unix", addr)
+	syscall.Umask(old)
+	umaskMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return ln.(*net.UnixListener), nil
+}
+
 // umaskMu serialises the umask change below: umask is per process, so two
 // Listen calls must not interleave. Other goroutines creating files in that
 // instant would be affected too, which is why it is held only around bind.
@@ -39,7 +73,7 @@ func resolveUID(principal string) (uint32, error) {
 	if n, err := strconv.ParseUint(principal, 10, 32); err == nil {
 		return uint32(n), nil
 	}
-	u, err := user.Lookup(principal)
+	u, err := fsys.lookup(principal)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %q: %v", ErrInvalidPrincipal, principal, err)
 	}
@@ -95,17 +129,12 @@ func listen(addr string, opt Options) (checker, error) {
 	if err := clearStale(addr, uid); err != nil {
 		return nil, err
 	}
-	umaskMu.Lock()
-	old := syscall.Umask(0o177) // the socket is born 0600
-	ln, err := net.Listen("unix", addr)
-	syscall.Umask(old)
-	umaskMu.Unlock()
+	ul, err := fsys.bind(addr)
 	if err != nil {
 		return nil, err
 	}
-	ul := ln.(*net.UnixListener)
 	if uid != uint32(euid()) {
-		if err := os.Lchown(addr, int(uid), -1); err != nil {
+		if err := fsys.lchown(addr, int(uid), -1); err != nil {
 			ul.Close()
 			return nil, fmt.Errorf("giving the socket to uid %d: %w", uid, err)
 		}
@@ -124,7 +153,7 @@ func listen(addr string, opt Options) (checker, error) {
 // link after the check changes nothing.
 func ensureDir(dir string, uid uint32) error {
 	created := false
-	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+	if _, err := fsys.lstat(dir); errors.Is(err, os.ErrNotExist) {
 		if err := syscall.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("creating %s: %w", dir, err)
 		}
@@ -138,17 +167,17 @@ func ensureDir(dir string, uid uint32) error {
 	}
 	defer syscall.Close(fd)
 	if created {
-		if err := syscall.Fchmod(fd, 0o700); err != nil { // whatever the umask was
+		if err := fsys.fchmod(fd, 0o700); err != nil { // whatever the umask was
 			return fmt.Errorf("setting the mode of %s: %w", dir, err)
 		}
 		if uid != uint32(euid()) {
-			if err := syscall.Fchown(fd, int(uid), -1); err != nil {
+			if err := fsys.fchown(fd, int(uid), -1); err != nil {
 				return fmt.Errorf("giving %s to uid %d: %w", dir, uid, err)
 			}
 		}
 	}
 	var st syscall.Stat_t
-	if err := syscall.Fstat(fd, &st); err != nil {
+	if err := fsys.fstat(fd, &st); err != nil {
 		return fmt.Errorf("examining %s: %w", dir, err)
 	}
 	if st.Uid != uid || st.Mode&0o7777 != 0o700 {
@@ -160,7 +189,7 @@ func ensureDir(dir string, uid uint32) error {
 // clearStale removes a socket left by a dead listener, and refuses an address
 // where a live one answers or where something other than a socket sits.
 func clearStale(addr string, uid uint32) error {
-	fi, err := os.Lstat(addr)
+	fi, err := fsys.lstat(addr)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -178,7 +207,7 @@ func clearStale(addr string, uid uint32) error {
 }
 
 func checkSocket(addr string, uid uint32) error {
-	fi, err := os.Lstat(addr)
+	fi, err := fsys.lstat(addr)
 	if err != nil {
 		return err
 	}
