@@ -54,6 +54,19 @@ jobs:
         with: { go-version-file: go.mod, check-latest: true, cache: true }
       - run: go test -race -count=1 ./...
 
+  # The one thing no unprivileged lane can show: root serving another account,
+  # against real accounts, with nothing faked.
+  root:
+    name: root serving another account
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod, check-latest: true, cache: true }
+      - run: go test -c -o ownerlisten.test .
+      - run: sudo install -m 0755 ownerlisten.test /usr/local/bin/ownerlisten.test
+      - run: sudo /usr/local/bin/ownerlisten.test -test.v -test.count=1 -test.run 'TestRealRoot|TestRootHelper'
+
   # Systems nobody runs a lane for must still compile (and refuse where they
   # cannot identify a peer).
   cross:
@@ -72,13 +85,19 @@ jobs:
           - { goos: solaris, goarch: amd64 }
           - { goos: illumos, goarch: amd64 }
           - { goos: dragonfly, goarch: amd64 }
+          - { goos: aix, goarch: ppc64 }
+          - { goos: android, goarch: arm64 }
+          - { goos: ios, goarch: arm64 }
           - { goos: plan9, goarch: amd64 }
           - { goos: js, goarch: wasm }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod, check-latest: true, cache: true }
+      - run: go build ./...
+      # ios links externally (cgo), which a vet of the test binary needs.
       - run: go vet ./...
+        if: matrix.goos != 'ios'
 
   govulncheck:
     runs-on: ubuntu-latest

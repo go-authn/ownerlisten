@@ -56,6 +56,11 @@ func shortDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(d) })
+	// Without symbolic links (macOS keeps /var -> /private/var): Listen
+	// resolves its parent, and the tests compare paths.
+	if r, err := filepath.EvalSymlinks(d); err == nil {
+		d = r
+	}
 	return d
 }
 

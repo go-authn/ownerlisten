@@ -12,10 +12,14 @@
 //     an error, never shared) and with PIPE_REJECT_REMOTE_CLIENTS, then, after
 //     accept, the SID in the token of the client's process is compared with
 //     the one allowed.
-//   - Unix: a directory of mode 0700 owned by the allowed uid (made here,
-//     refused when it already exists and is not exactly that, or is a
-//     symbolic link), a socket of mode 0600 born in it, then, after accept, the
-//     uid the kernel recorded for the peer is compared with the one allowed.
+//   - Unix: a directory owned by THIS process (made here, mode 0700; refused,
+//     and left as it is, when it already exists and is not exactly that, is
+//     owned by anybody else, or is a symbolic link), under ancestors that only
+//     root and this user can change, a socket of mode 0600 in it owned by the
+//     allowed uid, then, after accept, the uid the kernel recorded for the
+//     peer is compared with the one allowed. When root serves another uid, the
+//     directory stays root's (mode 0711: the uid can walk through it, not
+//     list it, and cannot rename or remove anything in it).
 //
 // # Refusal is the default
 //
@@ -87,8 +91,10 @@ type Options struct {
 	// Principal is the one account allowed to connect. Empty means the account
 	// this process runs as.
 	//
-	// On Unix it is a numeric uid or a user name; naming an account other than
-	// the process's own needs root (the directory and socket are given to it).
+	// On Unix it is a uid or a user name; a string of decimal digits is ALWAYS
+	// a uid, never looked up as a name, and 4294967295 is no uid. Naming an
+	// account other than the process's own needs root (the socket is given to
+	// it).
 	// On Windows it is a string SID (S-1-5-...).
 	Principal string
 
