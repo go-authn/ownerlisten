@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -80,7 +81,13 @@ func setFake(t *testing.T, p *atomic.Pointer[credFn], f credFn) {
 // socket path is limited to about 104 bytes, and t.TempDir on macOS is long.
 func shortDir(t *testing.T) string {
 	t.Helper()
-	d, err := os.MkdirTemp("", "ol")
+	// On Linux the sticky /tmp, not $TMPDIR: a build host may keep $TMPDIR
+	// under a group-writable directory, which Listen rightly refuses.
+	base := ""
+	if runtime.GOOS == "linux" {
+		base = "/tmp"
+	}
+	d, err := os.MkdirTemp(base, "ol")
 	if err != nil {
 		t.Fatal(err)
 	}

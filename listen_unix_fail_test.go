@@ -178,6 +178,15 @@ func TestParentThatIsAFileIsAnExaminationError(t *testing.T) {
 	}
 }
 
+// The empty string is not a number: a vacuous loop would call it one.
+func TestIsDecimal(t *testing.T) {
+	for s, want := range map[string]bool{"": false, "0": true, "12": true, "1a": false, "-1": false, " 1": false} {
+		if got := isDecimal(s); got != want {
+			t.Errorf("isDecimal(%q) = %v", s, got)
+		}
+	}
+}
+
 // A string of digits is a uid, never a user name; (uid_t)-1 is not a
 // principal, however it is spelled; and a 32-bit overflow is no uid.
 func TestPrincipalSpelling(t *testing.T) {
