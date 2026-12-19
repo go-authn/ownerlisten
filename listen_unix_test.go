@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,6 +39,28 @@ func init() {
 			return (*f)(c)
 		}
 		return realDial(c)
+	}
+	// The walk up the ancestors ends at the root. A walk that did not would ask
+	// about the same directory for ever and hang the whole suite: the same
+	// answer asked for again and again is turned into an error, so the failure
+	// is an assertion in the test that made the call.
+	realAnc := fsys.lstatAnc
+	var mu sync.Mutex
+	var last string
+	repeats := 0
+	fsys.lstatAnc = func(p string) (os.FileInfo, error) {
+		mu.Lock()
+		if p == last {
+			repeats++
+		} else {
+			last, repeats = p, 0
+		}
+		stuck := repeats >= 50
+		mu.Unlock()
+		if stuck {
+			return nil, errors.New("the walk up the ancestors does not end")
+		}
+		return realAnc(p)
 	}
 }
 
