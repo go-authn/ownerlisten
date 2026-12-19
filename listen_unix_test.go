@@ -44,24 +44,30 @@ func init() {
 	// about the same directory for ever and hang the whole suite: the same
 	// answer asked for again and again is turned into an error, so the failure
 	// is an assertion in the test that made the call.
-	realAnc := fsys.lstatAnc
-	var mu sync.Mutex
-	var last string
-	repeats := 0
-	fsys.lstatAnc = func(p string) (os.FileInfo, error) {
-		mu.Lock()
-		if p == last {
-			repeats++
-		} else {
-			last, repeats = p, 0
-		}
-		stuck := repeats >= 50
-		mu.Unlock()
-		if stuck {
-			return nil, errors.New("the walk up the ancestors does not end")
-		}
-		return realAnc(p)
+	fsys.lstatAnc = lstatBounded
+}
+
+var (
+	boundMu      sync.Mutex
+	boundLast    string
+	boundRepeats int
+)
+
+// lstatBounded is os.Lstat that fails once the same path is asked for 50
+// times in a row; the tests that fake the ancestors call it too.
+func lstatBounded(p string) (os.FileInfo, error) {
+	boundMu.Lock()
+	if p == boundLast {
+		boundRepeats++
+	} else {
+		boundLast, boundRepeats = p, 0
 	}
+	stuck := boundRepeats >= 50
+	boundMu.Unlock()
+	if stuck {
+		return nil, errors.New("the walk up the ancestors does not end")
+	}
+	return os.Lstat(p)
 }
 
 func setFake(t *testing.T, p *atomic.Pointer[credFn], f credFn) {

@@ -448,7 +448,7 @@ func TestAncestorsMustBeTrusted(t *testing.T) {
 			}
 			defer os.Chmod(a, 0o700)
 			fsys.lstatAnc = func(p string) (os.FileInfo, error) {
-				fi, err := os.Lstat(p)
+				fi, err := lstatBounded(p)
 				if err == nil && p == a {
 					st := *fi.Sys().(*syscall.Stat_t)
 					st.Uid += tc.uid
@@ -476,7 +476,7 @@ func TestAncestorsMustBeTrusted(t *testing.T) {
 	t.Run("not a directory", func(t *testing.T) {
 		swapFS(t)
 		fsys.lstatAnc = func(p string) (os.FileInfo, error) {
-			fi, err := os.Lstat(p)
+			fi, err := lstatBounded(p)
 			if err == nil && p == a {
 				f := filepath.Join(d, "plain")
 				os.WriteFile(f, nil, 0o600)
@@ -492,7 +492,7 @@ func TestAncestorsMustBeTrusted(t *testing.T) {
 	t.Run("no owner information", func(t *testing.T) {
 		swapFS(t)
 		fsys.lstatAnc = func(p string) (os.FileInfo, error) {
-			fi, err := os.Lstat(p)
+			fi, err := lstatBounded(p)
 			if err == nil && p == a {
 				return fakeInfo{fi, nil}, nil
 			}
